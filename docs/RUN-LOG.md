@@ -72,3 +72,12 @@ Registro de la ejecución del plan de `CLAUDE.md` (Claude Code en el Mac de John
 - Run verde con distribución: https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46448549859
 - Correcciones: ninguna; no hubo fallos ni errores de IAM.
 - Avisos no bloqueantes: deprecación de Node 20 / `setup-java@v4`; npm avisa de paquetes deprecados dentro de `firebase-tools`.
+
+## Endurecimiento del paso de Firebase (2026-11-30)
+
+| Hora (UTC) | Qué se hizo | Resultado |
+|---|---|---|
+| 23:09 | `firebase-tools` fijado a `15.37.0` (antes `npx firebase-tools` sin versión, con acceso a la llave de la cuenta de servicio). Borrado de la llave con `trap ... EXIT`, para que se borre también si la subida falla (antes el `rm` iba al final y `bash -e` lo saltaba en un fallo). actionlint OK. Commit `811060a` | Push a main |
+| 23:15 | Run 46534072824, ④ aprobado por API | **VERDE ①→④**: "uploaded new release 1.0.8 (8)" y "distributed to testers/groups successfully" |
+
+- Run: https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46534072824
