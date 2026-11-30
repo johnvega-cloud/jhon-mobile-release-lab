@@ -81,3 +81,14 @@ Registro de la ejecución del plan de `CLAUDE.md` (Claude Code en el Mac de John
 | 23:15 | Run 46534072824, ④ aprobado por API | **VERDE ①→④**: "uploaded new release 1.0.8 (8)" y "distributed to testers/groups successfully" |
 
 - Run: https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46534072824
+
+## Etapa ②b: smoke test en emulador (2026-11-30)
+
+| Hora (UTC) | Qué se hizo | Resultado |
+|---|---|---|
+| 23:16 | Nuevo `scripts/smoke-test.sh` (shellcheck OK) y job `smoke test (emulator)` entre build y gate (actionlint OK). Usa `reactivecircus/android-emulator-runner` fijado al SHA de `v2.38.0`, Android 14 (API 34) x86_64 con KVM. Comprueba: SHA-256 del APK, instalación, `versionName` instalado = el de la corrida, que la actividad arranca y el proceso sigue vivo, sin `FATAL EXCEPTION`/ANR en logcat, y que la pantalla muestra `Version 1.0.N`. El gate ahora depende de ②b y lo anota en la evidencia. Commit `534e58a` | Push a main |
+| 23:18 | Run 46534994144 | ②b verde en ~1.5 min: "Installed versionName: 1.0.9", "Smoke test passed". Artefacto `smoke-1.0.9` con logcat, `ui.xml` y captura (se ve "Version 1.0.9 (build 9)") |
+| 23:20 | ④ aprobado por API | **VERDE ①→②b→③→④**, release 1.0.9 distribuida a testers |
+
+- Run: https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46534994144
+- No probado: que ②b falle ante una app rota (no se forzó un crash).

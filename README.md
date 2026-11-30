@@ -30,6 +30,11 @@ exact binary that was verified is the one that gets distributed.
                   apksigner verify · SHA-256 checksums
                         │
                         ▼
+                  ②b SMOKE TEST (emulator)
+                  same signed APK installs, starts, shows its version
+                  no crash in logcat · screenshot as evidence
+                        │
+                        ▼
                   ③ GOVERNANCE GATE
                   secret scan (Trivy) · checksum re-verified
                   dependency inventory · release-evidence.md
@@ -44,6 +49,7 @@ exact binary that was verified is the one that gets distributed.
 |---|---|
 | ① verify | No change reaches `main` without a ticket reference, passing tests and clean lint |
 | ② build + sign | The release is signed with the upload key from GitHub Secrets; the key never lives in the repo or stays on the runner |
+| ②b smoke | The exact signed APK that testers will get installs, starts and renders its main screen with the right version, with no crash, on an Android 14 emulator |
 | ③ gate | The artifact is unchanged since it was built, the repo has no leaked secrets, and the evidence of the release is stored |
 | ④ distribute | A human approves, and testers receive exactly the binary the gate checked |
 
@@ -79,8 +85,12 @@ Local build (needs the Android SDK, e.g. from Android Studio):
   first manual upload. The AAB is built anyway, ready for Play.
 - **versionCode from the run number.** Android requires it to always increase;
   using the run number makes that automatic and traceable.
-- **Build once, promote the same artifact.** Stages ③ and ④ re-verify the
+- **Build once, promote the same artifact.** Stages ②b, ③ and ④ re-verify the
   SHA-256 instead of rebuilding.
+- **Smoke test the release binary, not a debug build.** Stage ②b installs the
+  signed, minified APK, so it catches what unit tests cannot: R8 stripping a
+  class, a signing problem, a missing resource. It only checks that the app
+  starts; UI flows (Espresso) are a next step.
 
 ## Next steps
 
