@@ -57,3 +57,18 @@ Registro de la ejecución del plan de `CLAUDE.md` (Claude Code en el Mac de John
 - Opcional: subir las acciones a versiones con Node 24 (`setup-java@v5`, etc.) para quitar los avisos de deprecación.
 - Al terminar de mostrar la demo: `bash scripts/demo-blocked-pr.sh cleanup`.
 - `caffeinate` no se pudo lanzar (la sesión pidió aprobación). No hizo falta: todo se compiló en CI.
+
+## Firebase App Distribution (2026-11-30)
+
+| Hora (UTC) | Paso | Qué se hizo | Resultado |
+|---|---|---|---|
+| 22:22 | 1 | Buscar la llave `jhon-mobile-release-lab-aa31f3d9f762.json` (`mdfind` + `find` en todo `~`, `/private/tmp`, Papelera) | No existe en el Mac. Las dos descargas pendientes de Chrome en `~/Downloads` no son JSON (no son la llave) |
+| 22:23 | 2 | `gh-lab.sh secret list` | `FIREBASE_APP_ID` y `FIREBASE_SA_JSON` ya cargados hoy a las 15:17 UTC (sesión anterior). No se recargaron |
+| 22:23 | 3 | Borrar la llave | Ya no existía; nada que borrar |
+| 22:23 | 4 | `gh-lab.sh run list` | La run 46448549859 (workflow_dispatch, 15:17 UTC) llevaba ~7 h esperando aprobación en ④. Se usó esa en vez de lanzar otra |
+| 22:23 | 5 | Aprobación por API: `pending_deployments`, `-F "environment_ids[]=28982768106"`, `state=approved` | OK (`internal-testing`) |
+| 22:25 | 6 | Run 46448549859 | **VERDE ①→④**. El paso `Firebase App Distribution -> group "testers"` corrió (no se saltó): "uploaded new release 1.0.7 (7) successfully" y "distributed to testers/groups successfully". Artefactos `release-1.0.7`, `release-evidence-1.0.7`, `verify-reports` |
+
+- Run verde con distribución: https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46448549859
+- Correcciones: ninguna; no hubo fallos ni errores de IAM.
+- Avisos no bloqueantes: deprecación de Node 20 / `setup-java@v4`; npm avisa de paquetes deprecados dentro de `firebase-tools`.
