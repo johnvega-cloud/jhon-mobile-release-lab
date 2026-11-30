@@ -1,6 +1,6 @@
 # jhon-mobile-release-lab
 
-[![mobile-release](https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/workflows/mobile-release.yml/badge.svg)](https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/workflows/mobile-release.yml)
+[![mobile-release](https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/workflows/mobile-release.yml/badge.svg?branch=main&event=push)](https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/workflows/mobile-release.yml)
 
 A hands-on lab of a **mobile release pipeline**: an Android app goes from a
 pull request to a signed, verified build in testers' hands, with a governance

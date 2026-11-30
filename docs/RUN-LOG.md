@@ -21,3 +21,39 @@ Registro de la ejecución del plan de `CLAUDE.md` (Claude Code en el Mac de John
 | 2026-11-29 23:28 | 4 | Aprobación por API (environment `internal-testing`, id 28982768106). El comando del plan usa `-f "environment_ids[]=..."`, que manda string y la API responde 422 ("is not an integer"); con `-F` funciona | OK |
 | 2026-11-29 23:29 | 4 | Run 46365313484 | **VERDE ①→④**. ④ avisó "Firebase secrets not set - distribution skipped" (esperado). Artefactos: `release-1.0.3`, `release-evidence-1.0.3`, `verify-reports` |
 | 2026-11-29 23:30 | 4 | `paths-ignore` (`docs/**`, `**/*.md`) en el trigger `push`: un commit solo de docs no es una release y dejaba runs esperando aprobación en ④ (y el badge sin verde estable). Los PRs siguen corriendo ① siempre | — |
+| 2026-11-29 23:30 | 4 | Commit `a8d0e70` → run 46366299473, aprobado por API | **VERDE ①→④**, artefactos `release-1.0.4`, `release-evidence-1.0.4`, `verify-reports` |
+| 2026-11-29 23:32 | 5 | `bash scripts/demo-blocked-pr.sh` | PR #1 y PR #2 abiertos |
+| 2026-11-29 23:34 | 5 | Checks de los PRs | PR #1 (`LAB-2: allow larger stimulation steps`) falla en **Unit tests**: `change larger than the maximum step is rejected FAILED`, 7 tests, 1 fallido. PR #2 (`Small README spacing fix`) falla en **Traceability**: `PR title must start with a ticket reference`. Ambos `BLOCKED`, se dejan abiertos |
+| 2026-11-29 23:35 | 6 | Leer/editar `laboratorio-code-clinic/LABORATORIO.md` | NO HECHO: la sesión no tiene permiso fuera del repo (lectura denegada). Queda pendiente para John |
+| 2026-11-29 23:35 | 7 | Badge del README con `?branch=main&event=push` para que solo refleje las releases de main y no los PRs demo en rojo. Commit solo de docs (no dispara pipeline gracias a `paths-ignore`) | OK |
+
+## Reporte final
+
+**Estado: terminado, salvo el paso 6 (ver pendientes).**
+
+- Repo: https://github.com/johnvega-cloud/jhon-mobile-release-lab (público, cuenta johnvega-cloud; todos los commits como John Vega `<…+johnvega-cloud@users.noreply.github.com>`)
+- Runs verdes ①→④:
+  - https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46365313484 (1.0.3, la primera)
+  - https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46366299473 (1.0.4, la última en main)
+- PRs demo (abiertos y bloqueados):
+  - https://github.com/johnvega-cloud/jhon-mobile-release-lab/pull/1 → falla en Unit tests (regla de seguridad MAX_STEP)
+  - https://github.com/johnvega-cloud/jhon-mobile-release-lab/pull/2 → falla en el chequeo de ticket
+- Configuración: 4 secrets de firma, environment `internal-testing` con revisor johnvega-cloud, protección de `main` (PR + check `verify (ticket + tests + lint)`, strict).
+
+### Qué se cambió y por qué
+1. `scripts/setup-signing.sh`: en este Mac no hay JDK y `/usr/bin/keytool` es el stub de macOS, que existe pero no corre. Ahora el script comprueba que keytool funcione, busca un JDK real y, si no encuentra ninguno, genera la upload key con openssl (PKCS12, RSA 4096). El pipeline firma y `apksigner verify` pasa con esa llave.
+2. `.github/workflows/mobile-release.yml`: `aquasecurity/trivy-action@0.28.0` ya no existe (los tags se republicaron con prefijo `v` en marzo de 2026). Se fijó al SHA de `v0.36.0`.
+3. `.github/workflows/mobile-release.yml`: `paths-ignore` de docs y `*.md` en `push`, para que un commit solo de docs no cree una release que se quede esperando aprobación.
+4. `scripts/gh-lab.sh` (nuevo): ejecuta `gh` con el token de johnvega-cloud vía `lib.sh`.
+5. `README.md`: badge filtrado a `branch=main&event=push`.
+6. Nota de CLAUDE.md: el comando de aprobación necesita `-F "environment_ids[]=<id>"` (entero), no `-f`.
+
+### Pendiente para John
+- **Firebase App Distribution** (unos 10 min): seguir `docs/firebase-setup.md` y cargar `FIREBASE_APP_ID` y `FIREBASE_SA_JSON`. Hasta entonces ④ queda en verde con un warning y no distribuye.
+- **Paso 6**: en `laboratorio-code-clinic/LABORATORIO.md`, si no hay sección de labs extra, añadir bajo un nuevo encabezado "Labs extra":
+  `jhon-mobile-release-lab — https://github.com/johnvega-cloud/jhon-mobile-release-lab — listo`
+- **Backup** de `~/.lab-signing/jhon-mobile-release-lab/` (la contraseña está en el Llavero como `lab-upload-keystore-jhon-mobile-release-lab`).
+- Opcional: `KEY_ALIAS=upload` es un secret, así que GitHub enmascara la palabra "upload" en los logs (`actions/***-artifact`). Es solo cosmético; para quitarlo habría que regenerar la llave con otro alias.
+- Opcional: subir las acciones a versiones con Node 24 (`setup-java@v5`, etc.) para quitar los avisos de deprecación.
+- Al terminar de mostrar la demo: `bash scripts/demo-blocked-pr.sh cleanup`.
+- `caffeinate` no se pudo lanzar (la sesión pidió aprobación). No hizo falta: todo se compiló en CI.
