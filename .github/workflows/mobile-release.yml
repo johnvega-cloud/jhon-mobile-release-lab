@@ -3,11 +3,12 @@
 #
 #   ① verify      every PR and every push to main: ticket check, unit tests, lint
 #   ② build       main only: signed AAB + APK, signature check, SHA-256
+#   ②b smoke      the signed APK installs, starts and renders on an emulator
 #   ③ gate        secret scan, dependency inventory, integrity check, release evidence
 #   ④ distribute  manual approval (environment), then Firebase App Distribution
 #
 # A pull request only runs ①. The artifact built in ② is the one that is
-# scanned in ③ and distributed in ④: it is never rebuilt.
+# smoke-tested in ②b, scanned in ③ and distributed in ④: it is never rebuilt.
 
 name: mobile-release
 
@@ -168,10 +169,52 @@ jobs:
           path: dist/
           retention-days: 90
 
+  # ②b SMOKE TEST ON AN EMULATOR ─────────────────────────────────────────
+  smoke:
+    name: smoke test (emulator)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      VERSION_NAME: ${{ needs.build.outputs.version-name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ env.VERSION_NAME }}
+          path: dist
+
+      - name: Integrity - test exactly the binary built in stage 2
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+
+      - name: Enable KVM (hardware acceleration for the emulator)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install, launch and check the signed APK
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash scripts/smoke-test.sh dist/therapylab-${{ env.VERSION_NAME }}.apk ${{ env.VERSION_NAME }} smoke
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ env.VERSION_NAME }}
+          path: smoke/
+          retention-days: 30
+
   # ③ GOVERNANCE GATE ────────────────────────────────────────────────────
   gate:
     name: governance gate
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -229,6 +272,7 @@ jobs:
             echo "## Gate results"
             echo "- Unit tests and lint: passed (stage 1, reports in artifact verify-reports)"
             echo "- APK signature: verified (stage 2)"
+            echo "- Smoke test: signed APK installed, started and rendered on an emulator (stage 2b, artifact smoke-${VERSION_NAME})"
             echo "- Secret scan: no findings"
             echo "- Artifact integrity: SHA-256 matches the build output"
             echo
