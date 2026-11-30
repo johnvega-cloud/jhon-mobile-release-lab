@@ -36,13 +36,15 @@ adb logcat -c
 adb shell am start -W -n "$PKG/.MainActivity" || fail "the main activity does not start"
 sleep 5
 
-adb shell pidof "$PKG" > /dev/null || fail "the app process died after launch"
-
+# Read logcat first: if the app crashed, show the stack trace in the job log
+# instead of only "process died".
 adb logcat -d > "$OUT/logcat.txt"
 if grep -qE "FATAL EXCEPTION|ANR in $PKG" "$OUT/logcat.txt"; then
   grep -A 20 -E "FATAL EXCEPTION|ANR in $PKG" "$OUT/logcat.txt" | head -40
-  fail "crash or ANR in logcat"
+  fail "crash or ANR in logcat (stack trace above)"
 fi
+
+adb shell pidof "$PKG" > /dev/null || fail "the app process died after launch"
 
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 adb pull /sdcard/ui.xml "$OUT/ui.xml" > /dev/null
