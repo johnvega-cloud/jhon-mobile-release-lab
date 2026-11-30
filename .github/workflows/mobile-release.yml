@@ -16,6 +16,11 @@ on:
     branches: [main]
   push:
     branches: [main]
+    # A docs-only commit is not a new release: don't build, sign or wait for
+    # an approval. Pull requests still always run stage 1 (required check).
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
   workflow_dispatch:
 
 permissions:

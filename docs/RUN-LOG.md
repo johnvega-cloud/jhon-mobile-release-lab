@@ -17,3 +17,7 @@ Registro de la ejecución del plan de `CLAUDE.md` (Claude Code en el Mac de John
 | 2026-11-29 23:16 | 4 | Run 46364692259 (commit inicial) | FALLÓ en "Fail fast if signing secrets are missing", como el plan esperaba. ① verify en verde |
 | 2026-11-29 23:20 | 4 | Run 46364819687 (commit LAB-1) | ① verde, ② build + sign verde (AAB+APK firmados con el keystore PKCS12, apksigner OK). ③ FALLÓ en "Set up job": `Unable to resolve action aquasecurity/trivy-action@0.28.0` |
 | 2026-11-29 23:22 | 4 | Diagnóstico: los releases de trivy-action se republicaron con prefijo `v` en marzo de 2026 y `0.28.0` ya no existe. Arreglo: fijar la acción al commit SHA de `v0.36.0` (`ed142fd…`), mismos inputs (`scan-type`, `scan-ref`, `scanners`, `exit-code`) | — |
+| 2026-11-29 23:23 | 4 | Commit `544c279` push a main → run 46365313484 | ①②③ verdes; ④ en espera de aprobación |
+| 2026-11-29 23:28 | 4 | Aprobación por API (environment `internal-testing`, id 28982768106). El comando del plan usa `-f "environment_ids[]=..."`, que manda string y la API responde 422 ("is not an integer"); con `-F` funciona | OK |
+| 2026-11-29 23:29 | 4 | Run 46365313484 | **VERDE ①→④**. ④ avisó "Firebase secrets not set - distribution skipped" (esperado). Artefactos: `release-1.0.3`, `release-evidence-1.0.3`, `verify-reports` |
+| 2026-11-29 23:30 | 4 | `paths-ignore` (`docs/**`, `**/*.md`) en el trigger `push`: un commit solo de docs no es una release y dejaba runs esperando aprobación en ④ (y el badge sin verde estable). Los PRs siguen corriendo ① siempre | — |
