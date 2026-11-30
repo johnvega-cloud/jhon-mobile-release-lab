@@ -92,3 +92,16 @@ Registro de la ejecución del plan de `CLAUDE.md` (Claude Code en el Mac de John
 
 - Run: https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46534994144
 - No probado: que ②b falle ante una app rota (no se forzó un crash).
+
+## Prueba negativa de ②b: app que crashea al arrancar (2026-11-30)
+
+| Hora (UTC) | Qué se hizo | Resultado |
+|---|---|---|
+| 23:49 | Rama `demo/crash-on-start`: `MainActivity` lanza `IllegalStateException` al arrancar. Compila y pasa unit tests y lint. Pipeline lanzado con `workflow_dispatch --ref demo/crash-on-start` (run 46539834847) | ①② verdes, **②b falla**, ③ y ④ **se saltan**: la release 1.0.10 nunca llega al gate ni a testers |
+| 23:52 | Defecto propio del script: comprobaba si el proceso seguía vivo antes de leer el logcat, así que el error decía solo "the app process died" y el stack trace quedaba únicamente en el artefacto | Se invirtió el orden. Commit `4e78ad1` en main; la rama demo se rebasó encima |
+| 23:55 | Run 46540438609 sobre la rama demo | ②b falla con `Caused by: java.lang.IllegalStateException: Demo crash...` en el log del job y "crash or ANR in logcat (stack trace above)" |
+| 23:58 | Run 46540419107 en main con el script corregido, ④ aprobado por API | **VERDE ①→②b→③→④**, release 1.0.11 a testers |
+
+- Run fallida (demo): https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46540438609
+- Run verde (main): https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46540419107
+- La rama `demo/crash-on-start` se deja en el remoto para la demo. Para repetirla: `bash scripts/gh-lab.sh workflow run mobile-release.yml --repo johnvega-cloud/jhon-mobile-release-lab --ref demo/crash-on-start`. Borrarla al terminar: `git push origin --delete demo/crash-on-start`.
