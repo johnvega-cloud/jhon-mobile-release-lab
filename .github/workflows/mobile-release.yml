@@ -1,0 +1,293 @@
+# Mobile release pipeline for the Therapy Lab Android app.
+# Author: John Vega
+#
+#   ① verify      every PR and every push to main: ticket check, unit tests, lint
+#   ② build       main only: signed AAB + APK, signature check, SHA-256
+#   ③ gate        secret scan, dependency inventory, integrity check, release evidence
+#   ④ distribute  manual approval (environment), then Firebase App Distribution
+#
+# A pull request only runs ①. The artifact built in ② is the one that is
+# scanned in ③ and distributed in ④: it is never rebuilt.
+
+name: mobile-release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GRADLE_VERSION: "8.14.3"
+  JAVA_VERSION: "17"
+
+jobs:
+  # ① VERIFY ─────────────────────────────────────────────────────────────
+  verify:
+    name: verify (ticket + tests + lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Traceability - PR title must reference a ticket
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(LAB-[0-9]+|#[0-9]+)'
+          if [[ ! "$PR_TITLE" =~ $re ]]; then
+            echo "::error::PR title must start with a ticket reference (LAB-123 or #12). Got: $PR_TITLE"
+            exit 1
+          fi
+          echo "Ticket reference found: ${BASH_REMATCH[1]}"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Lint
+        run: gradle :app:lintDebug --no-daemon
+
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 30
+
+  # ② BUILD + SIGN ───────────────────────────────────────────────────────
+  build:
+    name: build + sign
+    needs: verify
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version-name: ${{ steps.version.outputs.name }}
+    steps:
+      - name: Fail fast if signing secrets are missing
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ secrets.UPLOAD_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          for v in UPLOAD_KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Missing secret $v - run scripts/setup-signing.sh"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Version (versionCode = run number, always increases)
+        id: version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          echo "code=${RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "name=1.0.${RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore upload keystore
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ secrets.UPLOAD_KEYSTORE_B64 }}
+        run: echo "$UPLOAD_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+
+      - name: Build signed AAB (Google Play) and APK (testers)
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/upload.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: gradle :app:bundleRelease :app:assembleRelease -PversionCode="$VERSION_CODE" --no-daemon
+
+      - name: Remove keystore from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Collect artifacts and SHA-256 checksums
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/bundle/release/app-release.aab "dist/therapylab-${VERSION_NAME}.aab"
+          cp app/build/outputs/apk/release/app-release.apk "dist/therapylab-${VERSION_NAME}.apk"
+          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
+            cp app/build/outputs/mapping/release/mapping.txt dist/
+          fi
+          cd dist
+          sha256sum ./*.aab ./*.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.version.outputs.name }}
+          path: dist/
+          retention-days: 90
+
+  # ③ GOVERNANCE GATE ────────────────────────────────────────────────────
+  gate:
+    name: governance gate
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION_NAME: ${{ needs.build.outputs.version-name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secret scan of the repository (fails on any finding)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: "1"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ env.VERSION_NAME }}
+          path: dist
+
+      - name: Integrity - artifact is exactly the one built in stage 2
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Dependency inventory of the release build
+        run: gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > dist/dependencies-release.txt
+
+      - name: Write release evidence
+        env:
+          COMMIT: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "# Release evidence - Therapy Lab ${VERSION_NAME}"
+            echo
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Version | ${VERSION_NAME} |"
+            echo "| Commit | ${COMMIT} |"
+            echo "| Triggered by | ${ACTOR} |"
+            echo "| Pipeline run | ${RUN_URL} |"
+            echo "| Generated (UTC) | $(date -u +%Y-%m-%dT%H:%M:%SZ) |"
+            echo
+            echo "## Gate results"
+            echo "- Unit tests and lint: passed (stage 1, reports in artifact verify-reports)"
+            echo "- APK signature: verified (stage 2)"
+            echo "- Secret scan: no findings"
+            echo "- Artifact integrity: SHA-256 matches the build output"
+            echo
+            echo "## Artifacts (SHA-256)"
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > dist/release-evidence.md
+          cat dist/release-evidence.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence-${{ env.VERSION_NAME }}
+          path: |
+            dist/release-evidence.md
+            dist/dependencies-release.txt
+            dist/SHA256SUMS.txt
+          retention-days: 90
+
+  # ④ DISTRIBUTE (after manual approval) ─────────────────────────────────
+  distribute:
+    name: distribute to testers
+    needs: [build, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: internal-testing   # protection rule: required reviewer = manual approval
+    env:
+      VERSION_NAME: ${{ needs.build.outputs.version-name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ env.VERSION_NAME }}
+          path: dist
+
+      - name: Integrity - testers get the same binary the gate checked
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+
+      - name: Is Firebase configured?
+        id: firebase
+        env:
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SA_JSON }}
+        run: |
+          if [ -n "$FIREBASE_APP_ID" ] && [ -n "$FIREBASE_SA_JSON" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Firebase secrets not set - distribution skipped. See docs/firebase-setup.md"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.firebase.outputs.enabled == 'true'
+        with:
+          node-version: "20"
+
+      - name: Firebase App Distribution -> group "testers"
+        if: steps.firebase.outputs.enabled == 'true'
+        env:
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SA_JSON }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          printf '%s' "$FIREBASE_SA_JSON" > "$RUNNER_TEMP/firebase-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          npx --yes firebase-tools appdistribution:distribute "dist/therapylab-${VERSION_NAME}.apk" \
+            --app "$FIREBASE_APP_ID" \
+            --groups testers \
+            --release-notes "Therapy Lab ${VERSION_NAME} - commit ${SHORT_SHA:0:7}"
+          rm -f "$RUNNER_TEMP/firebase-sa.json"

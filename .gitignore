@@ -1,0 +1,20 @@
+# Gradle / Android build output
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Signing material must NEVER be committed
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+signing/
+firebase-sa.json
+
+.DS_Store
