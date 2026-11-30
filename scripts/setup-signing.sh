@@ -25,15 +25,33 @@ step "1/4 Cuenta de GitHub"
 load_token
 
 step "2/4 keytool (viene con Java / Android Studio)"
-if ! command -v keytool >/dev/null 2>&1; then
-  AS_JBR="/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin"
-  if [ -x "$AS_JBR/keytool" ]; then
-    export PATH="$AS_JBR:$PATH"
-  else
-    fail "no encuentro keytool. Instala Java: brew install openjdk@17 (o Android Studio)"
-  fi
+# /usr/bin/keytool on macOS is a stub that exists even without Java, so
+# "command -v keytool" is not enough: check that it actually runs.
+keytool_works() { keytool -help >/dev/null 2>&1; }
+USE_KEYTOOL=false
+if keytool_works; then
+  USE_KEYTOOL=true
+else
+  for jbin in \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin" \
+    "$(/usr/libexec/java_home 2>/dev/null)/bin" \
+    "/opt/homebrew/opt/openjdk@17/bin" "/opt/homebrew/opt/openjdk/bin"; do
+    if [ -x "$jbin/keytool" ]; then
+      export PATH="$jbin:$PATH"
+      keytool_works && { USE_KEYTOOL=true; break; }
+    fi
+  done
 fi
-ok "$(command -v keytool)"
+if $USE_KEYTOOL; then
+  ok "$(command -v keytool)"
+else
+  # No JDK on this Mac: openssl writes a PKCS12 keystore, which keytool,
+  # apksigner and the Android Gradle Plugin read the same way as a JKS.
+  command -v openssl >/dev/null 2>&1 || fail "no hay keytool ni openssl. Instala Java: brew install openjdk@17"
+  ok "sin JDK local: se usará openssl (keystore PKCS12)"
+fi
+
+DNAME="CN=John Vega, OU=Mobile Release Lab, O=John Vega, C=US"
 
 step "3/4 Upload key"
 mkdir -p "$SIGN_DIR" && chmod 700 "$SIGN_DIR"
@@ -43,18 +61,39 @@ if [ -f "$KEYSTORE" ]; then
   ok "reutilizando la llave existente: $KEYSTORE"
 else
   PASS=$(openssl rand -base64 32 | tr -d '/+=' | cut -c1-28)
-  keytool -genkeypair -v \
-    -keystore "$KEYSTORE" -alias "$ALIAS" \
-    -keyalg RSA -keysize 4096 -validity 10000 \
-    -storepass "$PASS" -keypass "$PASS" \
-    -dname "CN=John Vega, OU=Mobile Release Lab, O=John Vega, C=US" >/dev/null
+  if $USE_KEYTOOL; then
+    keytool -genkeypair -v \
+      -keystore "$KEYSTORE" -alias "$ALIAS" \
+      -keyalg RSA -keysize 4096 -validity 10000 \
+      -storepass "$PASS" -keypass "$PASS" \
+      -dname "$DNAME" >/dev/null 2>&1
+  else
+    TMPK=$(mktemp -d)
+    trap 'rm -rf "$TMPK"' EXIT
+    openssl req -x509 -newkey rsa:4096 -nodes -days 10000 -sha256 \
+      -subj "/C=US/O=John Vega/OU=Mobile Release Lab/CN=John Vega" \
+      -keyout "$TMPK/key.pem" -out "$TMPK/cert.pem" >/dev/null 2>&1
+    # Password via env var so it never appears in the process list.
+    KS_PASS="$PASS" openssl pkcs12 -export -name "$ALIAS" \
+      -inkey "$TMPK/key.pem" -in "$TMPK/cert.pem" \
+      -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
+      -passout env:KS_PASS -out "$KEYSTORE"
+    rm -rf "$TMPK"
+  fi
   chmod 600 "$KEYSTORE"
   security add-generic-password -a "$USER" -s "$KC_SERVICE" -w "$PASS" -U
   ok "llave creada: $KEYSTORE (contraseña guardada en el Llavero como '$KC_SERVICE')"
 fi
 echo "   Huellas del certificado (las que se registran en SDKs de terceros):"
-keytool -list -v -keystore "$KEYSTORE" -storepass "$PASS" -alias "$ALIAS" \
-  | grep -E "SHA1:|SHA256:" | sed 's/^/     /'
+if $USE_KEYTOOL; then
+  keytool -list -v -keystore "$KEYSTORE" -storepass "$PASS" -alias "$ALIAS" \
+    | grep -E "SHA1:|SHA256:" | sed 's/^/     /'
+else
+  CERT=$(KS_PASS="$PASS" openssl pkcs12 -in "$KEYSTORE" -passin env:KS_PASS -nokeys -clcerts 2>/dev/null)
+  for alg in sha1 sha256; do
+    printf '%s\n' "$CERT" | openssl x509 -noout -fingerprint "-$alg" | sed 's/^/     /'
+  done
+fi
 
 step "4/4 GitHub Secrets en $REPO"
 GH_TOKEN="$TOKEN" gh repo view "$REPO" >/dev/null 2>&1 || fail "el repo $REPO no existe todavía: publícalo primero"
