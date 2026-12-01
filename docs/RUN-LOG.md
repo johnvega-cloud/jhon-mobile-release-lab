@@ -105,3 +105,11 @@ Registro de la ejecución del plan de `CLAUDE.md` (Claude Code en el Mac de John
 - Run fallida (demo): https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46540438609
 - Run verde (main): https://github.com/johnvega-cloud/jhon-mobile-release-lab/actions/runs/46540419107
 - La rama `demo/crash-on-start` se deja en el remoto para la demo. Para repetirla: `bash scripts/gh-lab.sh workflow run mobile-release.yml --repo johnvega-cloud/jhon-mobile-release-lab --ref demo/crash-on-start`. Borrarla al terminar: `git push origin --delete demo/crash-on-start`.
+
+## Limpieza de datos personales del repo público (2026-12-01)
+
+| Qué se hizo | Resultado |
+|---|---|
+| `CLAUDE.md` deja de versionarse; `CLAUDE.md`, `AGENTS.md` y `scripts/.lab.local` en `.gitignore` (commit `9c3d06e`) | `CLAUDE.md` da 404 en GitHub; sigue en el Mac. Run 46544018019 verde |
+| `scripts/lib.sh` lee el nombre con que `gh` guarda la cuenta de `LAB_GH_USER` o de `scripts/.lab.local` (ignorado); si no hay, usa `$OWNER`. Comentarios de `lib.sh` y `gh-lab.sh` sin nombres de otras cuentas (commit `25806b6`). Probado con y sin `.lab.local` y desde otra carpeta: siempre `johnvega-cloud` | Run 46548905175 verde |
+| Pendiente conocido | Los nombres siguen en commits anteriores (no se reescribió el historial) |
