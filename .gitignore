@@ -18,3 +18,7 @@ signing/
 firebase-sa.json
 
 .DS_Store
+
+# Local agent instructions (not part of the project)
+CLAUDE.md
+AGENTS.md
