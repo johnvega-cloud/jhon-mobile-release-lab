@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Shared helpers for the lab scripts. Author: John Vega
-# Same account logic as laboratorio-code-clinic/tools/publicar-repo-lab.sh:
-# gh stores the Tech Consulting account under its old name (JohnMaldonado),
-# but the login is now johnvega-cloud. Every gh call uses that token, so the
-# other account on this Mac (HyonaBadguy) is never touched.
+# Every gh call uses the token of the repo owner's account, never whichever
+# account gh has active on this machine. If gh stores that account under a
+# different name, set it in LAB_GH_USER or in scripts/.lab.local (git-ignored):
+#   LAB_GH_USER="name-gh-stores"
+# load_token still checks that the token really belongs to $OWNER.
 
 # shellcheck disable=SC2034  # used by the scripts that source this file
 OWNER="johnvega-cloud"
 REPO_NAME="jhon-mobile-release-lab"
 REPO="$OWNER/$REPO_NAME"
-GH_STORED_USER="JohnMaldonado"
+# shellcheck source=/dev/null
+[ -f "$(dirname "${BASH_SOURCE[0]}")/.lab.local" ] && . "$(dirname "${BASH_SOURCE[0]}")/.lab.local"
+GH_STORED_USER="${LAB_GH_USER:-$OWNER}"
 
 step() { echo; echo "==> $*"; }
 ok()   { echo "   ✅ $*"; }

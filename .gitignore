@@ -22,3 +22,4 @@ firebase-sa.json
 # Local agent instructions (not part of the project)
 CLAUDE.md
 AGENTS.md
+scripts/.lab.local

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs any gh command as johnvega-cloud (token from lib.sh), never HyonaBadguy.
+# Runs any gh command as johnvega-cloud (token from lib.sh), never as another
+# account that gh may have active on this machine.
 # Author: John Vega
 #
 #   bash scripts/gh-lab.sh run list --repo johnvega-cloud/jhon-mobile-release-lab
