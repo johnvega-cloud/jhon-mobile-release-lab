@@ -15,7 +15,7 @@ object StimulationLevelValidator {
 
     const val MIN_LEVEL = 0
     const val MAX_LEVEL = 10
-    const val MAX_STEP = 2
+    const val MAX_STEP = 5
 
     sealed class Result {
         data class Accepted(val level: Int) : Result()
